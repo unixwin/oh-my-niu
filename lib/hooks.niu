@@ -326,6 +326,9 @@ __NIU_HOOK_PREEXEC_ACTIVE=${__NIU_HOOK_PREEXEC_ACTIVE:-}
 
 niubash_hook_dispatch_precmd() {
   __niubash_dispatch_status=$?
+  if [ -n "${__NIU_HOOK_PROMPT_STATE:-}" ]; then
+    __NIU_HOOK_PROMPT_STATE=prompt
+  fi
   NIU_LAST_STATUS=$__niubash_dispatch_status
   if [ "$PWD" != "${__NIU_HOOK_LAST_PWD:-}" ]; then
     __NIU_HOOK_LAST_PWD="$PWD"
@@ -335,7 +338,14 @@ niubash_hook_dispatch_precmd() {
   niubash_run_precmd_hooks
 }
 
+__niubash_prompt_done() {
+  __NIU_HOOK_PROMPT_STATE=ready
+}
+
 niubash_hook_dispatch_preexec() {
+  if [ "${__NIU_HOOK_PROMPT_STATE:-}" = prompt ]; then
+    return 0
+  fi
   if [ -n "${__NIU_HOOK_PREEXEC_ACTIVE:-}" ]; then
     return 0
   fi
@@ -356,7 +366,7 @@ niubash_install_shell_hooks() {
     return 0
   fi
   case ";${PROMPT_COMMAND:-};" in
-    *";niubash_hook_dispatch_precmd;"*) ;;
+    *";niubash_hook_dispatch_precmd;"*|";niubash_hook_dispatch_precmd"$'\n'*) ;;
     *)
       if [ -n "${PROMPT_COMMAND:-}" ]; then
         PROMPT_COMMAND="niubash_hook_dispatch_precmd;$PROMPT_COMMAND"
@@ -366,7 +376,24 @@ niubash_install_shell_hooks() {
       ;;
   esac
   if [ -z "$(trap -p DEBUG 2>/dev/null)" ]; then
-    trap 'niubash_hook_dispatch_preexec' DEBUG
+    # DEBUG also fires for the rest of the rc file and PROMPT_COMMAND.
+    # Arm preexec only after the last prompt command, including on -C.
+    case $- in
+      *i*)
+        if [ -z "${__NIU_HOOK_PROMPT_STATE:-}" ]; then
+          case "$(declare -p PROMPT_COMMAND)" in
+            "declare -a "*) PROMPT_COMMAND+=(__niubash_prompt_done) ;;
+            *)
+              # A newline also works after a trailing comment or semicolon.
+              PROMPT_COMMAND="$PROMPT_COMMAND"$'\n'__niubash_prompt_done
+              ;;
+          esac
+        fi
+        __NIU_HOOK_PROMPT_STATE=prompt
+        ;;
+    esac
+    # Niubash sets $_ to the trap command's last argument.
+    trap 'niubash_hook_dispatch_preexec "$_"' DEBUG
   fi
 }
 
