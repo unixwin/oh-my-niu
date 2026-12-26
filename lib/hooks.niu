@@ -324,10 +324,27 @@ __niubash_handle_trappzerr() {
 __NIU_HOOK_LAST_PWD=${__NIU_HOOK_LAST_PWD:-$PWD}
 __NIU_HOOK_PREEXEC_ACTIVE=${__NIU_HOOK_PREEXEC_ACTIVE:-}
 
+# Niubash expands PS0 after all prompt commands and before user input
+# runs, even for -C. A zero-length slice sets the flag without output.
+__niubash_wait_for_input() {
+  local marker='${PS0:__NIU_HOOK_READY=1:0}'
+  if ! shopt -q promptvars; then
+    # With expansion disabled the marker would be displayed literally.
+    PS0=${PS0#"$marker"}
+    __NIU_HOOK_READY=1
+    return
+  fi
+  case ${PS0:-} in
+    *"$marker"*) ;;
+    *) PS0="$marker${PS0:-}" ;;
+  esac
+  __NIU_HOOK_READY=0
+}
+
 niubash_hook_dispatch_precmd() {
   __niubash_dispatch_status=$?
-  if [ -n "${__NIU_HOOK_PROMPT_STATE:-}" ]; then
-    __NIU_HOOK_PROMPT_STATE=prompt
+  if [ -n "${__NIU_HOOK_READY:-}" ]; then
+    __niubash_wait_for_input
   fi
   NIU_LAST_STATUS=$__niubash_dispatch_status
   if [ "$PWD" != "${__NIU_HOOK_LAST_PWD:-}" ]; then
@@ -338,15 +355,8 @@ niubash_hook_dispatch_precmd() {
   niubash_run_precmd_hooks
 }
 
-__niubash_prompt_done() {
-  __NIU_HOOK_PROMPT_STATE=ready
-}
-
 niubash_hook_dispatch_preexec() {
-  if [ "${__NIU_HOOK_PROMPT_STATE:-}" = prompt ]; then
-    return 0
-  fi
-  if [ -n "${__NIU_HOOK_PREEXEC_ACTIVE:-}" ]; then
+  if [ "${__NIU_HOOK_READY:-1}" = 0 ] || [ -n "${__NIU_HOOK_PREEXEC_ACTIVE:-}" ]; then
     return 0
   fi
   case "${BASH_COMMAND:-}" in
@@ -366,7 +376,7 @@ niubash_install_shell_hooks() {
     return 0
   fi
   case ";${PROMPT_COMMAND:-};" in
-    *";niubash_hook_dispatch_precmd;"*|";niubash_hook_dispatch_precmd"$'\n'*) ;;
+    *";niubash_hook_dispatch_precmd;"*) ;;
     *)
       if [ -n "${PROMPT_COMMAND:-}" ]; then
         PROMPT_COMMAND="niubash_hook_dispatch_precmd;$PROMPT_COMMAND"
@@ -376,21 +386,8 @@ niubash_install_shell_hooks() {
       ;;
   esac
   if [ -z "$(trap -p DEBUG 2>/dev/null)" ]; then
-    # DEBUG also fires for the rest of the rc file and PROMPT_COMMAND.
-    # Arm preexec only after the last prompt command, including on -C.
     case $- in
-      *i*)
-        if [ -z "${__NIU_HOOK_PROMPT_STATE:-}" ]; then
-          case "$(declare -p PROMPT_COMMAND)" in
-            "declare -a "*) PROMPT_COMMAND+=(__niubash_prompt_done) ;;
-            *)
-              # A newline also works after a trailing comment or semicolon.
-              PROMPT_COMMAND="$PROMPT_COMMAND"$'\n'__niubash_prompt_done
-              ;;
-          esac
-        fi
-        __NIU_HOOK_PROMPT_STATE=prompt
-        ;;
+      *i*) __niubash_wait_for_input ;;
     esac
     # Niubash sets $_ to the trap command's last argument.
     trap 'niubash_hook_dispatch_preexec "$_"' DEBUG

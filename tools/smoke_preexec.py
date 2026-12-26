@@ -19,13 +19,20 @@ def main():
             'niubash_add_preexec_hook record_command\n'
         )
         rc = home / "rc"
-        for prompt in ("'history -a; echo prompt;'", "('history -a' 'echo prompt')"):
+        for prompt, tail in (
+            ("'history -a; echo prompt;'", ""),
+            ("('history -a' 'echo prompt')", ""),
+            ("'history -a'", 'PROMPT_COMMAND="$PROMPT_COMMAND; echo prompt"'),
+            ("('history -a')", "PROMPT_COMMAND+=('echo prompt')"),
+            ("''", "PROMPT_COMMAND='echo prompt'"),
+        ):
             rc.write_text(
                 f"PROMPT_COMMAND={prompt}\n"
                 'NIU_CUSTOM="$HOME"\n'
                 'NIU_PLUGINS=(check)\n'
                 'NIU_THEME=\n'
                 'source "$NIUBASH/oh-my-niu.niu"\n'
+                f"{tail}\n"
                 ': rc-tail\n'
             )
             result = subprocess.run(
@@ -35,7 +42,7 @@ def main():
             )
             expected = ['prompt', 'hook: echo first', 'first', 'hook: echo "$_"', 'first']
             if result.stdout.splitlines() != expected:
-                raise SystemExit(f"PROMPT_COMMAND={prompt}\n{result.stdout}{result.stderr}")
+                raise SystemExit(f"PROMPT_COMMAND={prompt} {tail}\n{result.stdout}{result.stderr}")
     print("preexec smoke ok")
 
 
