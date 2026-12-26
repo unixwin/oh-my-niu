@@ -8,12 +8,15 @@ for ref in ['base','candidate']:
     meta.append(subprocess.check_output(['git','-C',ref,'log','-1','--format=%H %P'],text=True))
 (E/'meta.txt').write_text('\n'.join(meta))
 print(meta)
+assert '53e7dee9d41a7d47e268f447bed2d9444273ab89' in meta[-1] if os.name=='nt' else True
 cases={
 'existing':("PROMPT_COMMAND='history -a; __bp_install'",""),
 'array':("PROMPT_COMMAND=('history -a' '__bp_install')",""),
 'append':("",'PROMPT_COMMAND="$PROMPT_COMMAND; __bp_install"'),
 'append_array':("PROMPT_COMMAND=('history -a')","PROMPT_COMMAND+=(__bp_install)"),
 'replace':("",'PROMPT_COMMAND=__bp_install'),
+'ps0':("PS0='original>'","PS0='later>'"),
+'late_debug':("",'''trap 'echo "LATE $BASH_COMMAND"' DEBUG'''),
 'olddebug':("""trap 'echo "OLD $BASH_COMMAND"' DEBUG""",""),
 }
 cmds=['echo first; echo "$_"','echo ;echo $_','exit']
@@ -89,5 +92,27 @@ for v,digest in [('1.5.9','9a978204d6baf4918c67fdfc8e59d417d10d2f02a9e65b4278296
             try:run(exe,v,ref,k)
             except Exception:traceback.print_exc()
         if os.name=='nt':
-            try:run(exe,v,ref,'existing',True)
-            except Exception:traceback.print_exc()
+            for k in cases:
+                try:run(exe,v,ref,k,True)
+                except Exception:traceback.print_exc()
+import base64,io
+out=io.BytesIO()
+with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
+    for f in sorted(E.rglob('*')):
+        if f.is_file() and 'home' not in f.relative_to(E).parts:
+            z.write(f,f.relative_to(E))
+print('archive_sha256',hashlib.sha256(out.getvalue()).hexdigest())
+b64=base64.b64encode(out.getvalue()).decode()
+for i in range(0,len(b64),2048):print('ARCHIVE19',b64[i:i+2048])
+for v in ['1.5.2','1.5.9']:
+    for ref in ['base','candidate']:
+        for k in cases:
+            for suffix in ['','-pty']:
+                d=E/v/ref/(k+suffix)
+                assert (d/'exit').read_text()=='0' and not (d/'timeout').exists(),d
+                s=(d/('terminal.txt' if suffix else 'stdout')).read_text()
+                if k in ['existing','array','append','append_array']:
+                    if ref=='base':assert 'niubash_hook_dispatch_preexec' in s,d
+                    else:
+                        assert 'HOOK __bp_install' not in s and 'HOOK history' not in s and 'HOOK unset' not in s,d
+                        assert 'HOOK echo first\nfirst\nHOOK echo "$_"\nfirst' in s and 'HOOK echo $_\necho' in s,d
