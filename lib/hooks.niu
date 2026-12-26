@@ -364,6 +364,16 @@ niubash_hook_dispatch_preexec() {
       return 0
       ;;
   esac
+  # bash-preexec 0.7 prepends its precmd before ours and appends to PS0.
+  if [ -n "${__NIU_HOOK_READY:-}" ] && [ "${__bp_hook_preexec_proc:-}" = __bp_hook_preexec_into_ps0 ]; then
+    case "${BASH_COMMAND:-}" in
+      '__bp_precmd_invoke_cmd "$_"')
+        __niubash_wait_for_input
+        return 0
+        ;;
+      '__bp_invoke_preexec_from_ps0 "$_" 1>&2') return 0 ;;
+    esac
+  fi
   __NIU_HOOK_PREEXEC_ACTIVE=1
   NIU_PREEXEC_COMMAND="${BASH_COMMAND:-}"
   niubash_run_preexec_hooks "${BASH_COMMAND:-}"
