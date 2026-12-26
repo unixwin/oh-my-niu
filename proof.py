@@ -89,6 +89,7 @@ for v in ['1.5.2','1.5.9']:
             d=E/v/ref/(k+'-pty')
             assert (d/'exit').read_text()=='0' and not (d/'timeout').exists(),d
             s=(d/'terminal.txt').read_text()
+            print(v,ref,k,'callbacks',[x.splitlines()[0] for x in s.split('HOOK ')[1:]])
             assert 'BP_PRECMD' in s and 'BP_EXEC echo first' in s,d
             assert 'HOOK echo first\nfirst\nHOOK echo "$_"\nfirst' in s and 'HOOK echo $_\necho' in s,d
             if ref=='base':
