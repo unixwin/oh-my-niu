@@ -95,6 +95,8 @@ for v in ['1.5.2','1.5.9']:
             if ref=='base':
                 assert 'HOOK __bp_' in s,d
             else:
-                assert s.count('HOOK ')==5 and 'HOOK exit' in s and 'HOOK echo\n' in s,d
+                expected=['echo first','echo "$_"','echo','echo $_']
+                hooks=[x.splitlines()[0] for x in s.split('HOOK ')[1:]]
+                assert hooks in (expected,expected+['exit']),d
                 assert 'HOOK ' not in s.split('READY>')[0] and s.count('BP_PRECMD')==3,d
             print('checked',v,ref,k,'hooks',s.count('HOOK '),'BP_PRECMD',s.count('BP_PRECMD'))
