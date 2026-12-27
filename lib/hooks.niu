@@ -324,8 +324,28 @@ __niubash_handle_trappzerr() {
 __NIU_HOOK_LAST_PWD=${__NIU_HOOK_LAST_PWD:-$PWD}
 __NIU_HOOK_PREEXEC_ACTIVE=${__NIU_HOOK_PREEXEC_ACTIVE:-}
 
+# Niubash expands PS0 after all prompt commands and before user input
+# runs, even for -C. A zero-length slice sets the flag without output.
+__niubash_wait_for_input() {
+  local marker='${PS0:__NIU_HOOK_READY=1:0}'
+  if ! shopt -q promptvars; then
+    # With expansion disabled the marker would be displayed literally.
+    PS0=${PS0#"$marker"}
+    __NIU_HOOK_READY=1
+    return
+  fi
+  case ${PS0:-} in
+    *"$marker"*) ;;
+    *) PS0="$marker${PS0:-}" ;;
+  esac
+  __NIU_HOOK_READY=0
+}
+
 niubash_hook_dispatch_precmd() {
   __niubash_dispatch_status=$?
+  if [ -n "${__NIU_HOOK_READY:-}" ]; then
+    __niubash_wait_for_input
+  fi
   NIU_LAST_STATUS=$__niubash_dispatch_status
   if [ "$PWD" != "${__NIU_HOOK_LAST_PWD:-}" ]; then
     __NIU_HOOK_LAST_PWD="$PWD"
@@ -336,7 +356,7 @@ niubash_hook_dispatch_precmd() {
 }
 
 niubash_hook_dispatch_preexec() {
-  if [ -n "${__NIU_HOOK_PREEXEC_ACTIVE:-}" ]; then
+  if [ "${__NIU_HOOK_READY:-1}" = 0 ] || [ -n "${__NIU_HOOK_PREEXEC_ACTIVE:-}" ]; then
     return 0
   fi
   case "${BASH_COMMAND:-}" in
@@ -344,6 +364,16 @@ niubash_hook_dispatch_preexec() {
       return 0
       ;;
   esac
+  # bash-preexec 0.7 prepends its precmd before ours and appends to PS0.
+  if [ -n "${__NIU_HOOK_READY:-}" ] && [ "${__bp_hook_preexec_proc:-}" = __bp_hook_preexec_into_ps0 ]; then
+    case "${BASH_COMMAND:-}" in
+      '__bp_precmd_invoke_cmd "$_"')
+        __niubash_wait_for_input
+        return 0
+        ;;
+      '__bp_invoke_preexec_from_ps0 "$_" 1>&2') return 0 ;;
+    esac
+  fi
   __NIU_HOOK_PREEXEC_ACTIVE=1
   NIU_PREEXEC_COMMAND="${BASH_COMMAND:-}"
   niubash_run_preexec_hooks "${BASH_COMMAND:-}"
@@ -366,7 +396,11 @@ niubash_install_shell_hooks() {
       ;;
   esac
   if [ -z "$(trap -p DEBUG 2>/dev/null)" ]; then
-    trap 'niubash_hook_dispatch_preexec' DEBUG
+    case $- in
+      *i*) __niubash_wait_for_input ;;
+    esac
+    # Niubash sets $_ to the trap command's last argument.
+    trap 'niubash_hook_dispatch_preexec "$_"' DEBUG
   fi
 }
 
